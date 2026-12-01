@@ -57,6 +57,7 @@ export const FIELDS: Field[] = [
   ["maintenance", "Contract maintenance hours", "operations", 50],
   ["dividend", "Dividend (pence/share)", "finance", 4],
   ["credit", "Days credit allowed", "finance", 30],
+  ["segment", "Target customer market (0-4)", "marketing", 0],
   ["vansBuy", "Vans to buy", "finance", 0],
   ["vansSell", "Vans to sell", "finance", 0],
   ["infoCompanies", "Info on other companies (0/1)", "finance", 1],
@@ -82,6 +83,7 @@ export const ALL_IDS = FIELDS.map((f) => f[0]).concat(REGION_ROWS.flatMap((r) =>
 export function bounds(id: string): [number, number] {
   if (/^major\d$/.test(id) || id === "infoCompanies" || id === "marketShares") return [0, 1];
   if (id === "supplier" || id === "shift") return [1, 3];
+  if (id === "segment") return [0, SEGMENTS.length - 1];
   if (id.endsWith("Qty")) return [0, 12000];
   const f = FIELDS.find((x) => x[0] === id);
   return [0, Math.max(5, (f?.[3] ?? 10) * 3)];
@@ -179,7 +181,11 @@ export const SCENARIOS = {
   recession: { name: "Recession", desc: "Demand falls and customers become more price-sensitive.", demand: 0.85, elasticity: 3.0, materials: 0.98, wages: 1, rate: 0.04, growth: -0.012, inflation: 0.01, unemployment: 0.08 },
   inflation: { name: "High inflation", desc: "Materials and wages cost more; demand softens slightly.", demand: 0.97, elasticity: 2.5, materials: 1.12, wages: 1.06, rate: 0.08, growth: 0.002, inflation: 0.11, unemployment: 0.055 },
   rateShock: { name: "Interest rate shock", desc: "The central bank raises rates sharply; borrowing is expensive and demand cools.", demand: 0.93, elasticity: 2.6, materials: 1, wages: 1, rate: 0.14, growth: -0.004, inflation: 0.03, unemployment: 0.06 },
+  // Shocks: salesPower/mktPower scale how much salespeople and marketing count; exportDemand scales export markets.
+  pandemic: { name: "Pandemic", desc: "Lockdowns keep customers at home: demand drops, salespeople can't visit, and online marketing matters far more.", demand: 0.8, elasticity: 2.7, materials: 1.05, wages: 1, rate: 0.03, growth: -0.02, inflation: 0.015, unemployment: 0.09, salesPower: 0.4, mktPower: 1.5, exportDemand: 0.7 },
+  war: { name: "War in the region", desc: "Conflict disrupts supply and trade: materials and fuel jump, export markets shrink and inflation rises.", demand: 0.9, elasticity: 2.6, materials: 1.2, wages: 1.04, rate: 0.09, growth: -0.01, inflation: 0.09, unemployment: 0.065, exportDemand: 0.55 },
 } as const;
+type Shock = { salesPower?: number; mktPower?: number; exportDemand?: number };
 export type ScenarioId = keyof typeof SCENARIOS;
 export const DEFAULT_ECON: Econ = { scenario: "normal", gdp: 734 };
 
@@ -245,6 +251,16 @@ export function brand(d: Num, pos: Position, p: number, rnd = 0, chMult = 1) {
   };
 }
 
+// Target customer market: who the company aims at. Each segment wins more of the products it wants,
+// changes how much price and quality matter, and some sell better abroad. Gains in one place cost elsewhere.
+export const SEGMENTS = [
+  { name: "No specific focus", desc: "Sell to everyone; no bonus, no penalty.", elas: 1, q: 1, fit: [1, 1, 1], exp: 1 },
+  { name: "Budget buyers", desc: "Price-hunters: cheapest product sells best, price matters more, quality less.", elas: 1.15, q: 0.7, fit: [1.15, 1, 0.85], exp: 1 },
+  { name: "Families & mainstream", desc: "Want solid mid-range value: mid product sells best.", elas: 1, q: 1, fit: [0.95, 1.15, 0.92], exp: 0.95 },
+  { name: "Premium & luxury buyers", desc: "Pay for quality: top product sells best, price matters less, quality more.", elas: 0.85, q: 1.6, fit: [0.85, 0.97, 1.15], exp: 1 },
+  { name: "Investors & overseas buyers", desc: "Buy to rent or from abroad: export sales rise, home sales dip.", elas: 1, q: 1, fit: [0.95, 0.95, 0.95], exp: 1.18 },
+] as const;
+
 function attractiveness(d: Num, pos: Position, g: number, p: number, ag?: Agents, elasticity = 2.5, econ?: Econ, hr?: HR, mix?: ReturnType<typeof channelMix>) {
   const priceKey = `p${p + 1}${g === 0 ? "export" : "home"}`;
   const b = brand(d, pos, p, mg(hr, "rnd"), mix?.[p].mult ?? 1);
@@ -257,7 +273,12 @@ function attractiveness(d: Num, pos: Position, g: number, p: number, ag?: Agents
   const quality = (1 + 0.12 * b.improved) * Math.max(0.2, b.quality) ** 0.25;
   const credit = (Math.max(10, d.credit) / BENCH.credit) ** 0.1;
   const ai = (on(ag, "mi") ? 1.05 : 1) * (on(ag, "cs") ? 1.06 : 1) * (has(econ, "standards") && b.quality < QUALITY_STD ? 0.8 : 1);
-  return { a: price ** -elasticity * marketing ** 0.35 * coverage ** 0.3 * quality * credit * ai, price, marketing };
+  const s = sc(econ) as Shock, seg = SEGMENTS[Math.round(d.segment)] ?? SEGMENTS[0];
+  return {
+    a: price ** -(elasticity * seg.elas) * marketing ** (0.35 * (s.mktPower ?? 1)) * coverage ** (0.3 * (s.salesPower ?? 1))
+      * quality ** seg.q * credit * ai * seg.fit[p] * (g === 0 ? seg.exp : 1),
+    price, marketing,
+  };
 }
 
 // Units a company can sell in each region: this quarter's deliveries plus stock carried in (spread like deliveries).
@@ -295,7 +316,7 @@ export function market(all: { d: Values; pos?: Position; agents?: Agents; hr?: H
     const avgPrice = at.reduce((s, x) => s + x.price, 0) / k;
     const avgMkt = at.reduce((s, x) => s + x.marketing, 0) / k;
     // Total market grows when the industry is cheaper or markets harder.
-    const size = BASE_QTY[g][p] * k * demandMult * avgPrice ** -1.2 * avgMkt ** 0.15;
+    const size = BASE_QTY[g][p] * k * demandMult * (g === 0 ? (e as Shock).exportDemand ?? 1 : 1) * avgPrice ** -1.2 * avgMkt ** 0.15;
     ds.forEach((_, i) => {
       const dem = Math.round((size * at[i].a) / sumA);
       demand[i][g][p] = dem;

@@ -5,6 +5,12 @@ import { industryOf } from "./industry";
 import { ROLES, TEAMS, Team, emptyTeam, autofill, calculateAll, agentImpact, ksfAll, Econ, DEFAULT_ECON, SCENARIOS, POLICIES } from "./sim";
 
 const KEY = "strataSimTeamsV3";
+// Saved data from older versions of the site can miss newer fields: drop stale reports (they are recalculated)
+// and fill missing decisions with blanks, instead of crashing the page.
+const fresh = (saved: unknown): Team[] | null =>
+  Array.isArray(saved) && saved.length === TEAMS
+    ? saved.map((t: Team) => ({ ...t, d: { ...emptyTeam().d, ...(t?.d ?? {}) }, report: t?.report?.soldU && t.report.close ? t.report : null }))
+    : null;
 const ECON_KEY = "strataSimEconomy";
 
 export function loadEcon(): Econ {
@@ -14,8 +20,7 @@ export function loadEcon(): Econ {
 // Fresh read of saved data, for components that live across pages (e.g. the floating Advisor).
 export function loadTeams(): Team[] | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-    return Array.isArray(saved) && saved.length === TEAMS ? saved : null;
+    return fresh(JSON.parse(localStorage.getItem(KEY) || "null"));
   } catch { return null; }
 }
 
@@ -26,8 +31,8 @@ export function useTeams() {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (Array.isArray(saved) && saved.length === TEAMS) setTeams(saved);
+      const saved = fresh(JSON.parse(localStorage.getItem(KEY) || "null"));
+      if (saved) setTeams(saved);
     } catch {}
     setEconState(loadEcon());
     setReady(true);
@@ -119,7 +124,7 @@ export function useTeams() {
 }
 
 // What a competitor agent sees: its own decisions and results, plus what rivals are doing (public market info).
-function competitorBrief(teams: Team[], i: number) {
+export function competitorBrief(teams: Team[], i: number) {
   const t = teams[i], r = t.report!, round = Math.round;
   return {
     company: `Team ${i + 1}`, role: ROLES[i].name, focus: ROLES[i].focus, decisions: t.d,

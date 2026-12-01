@@ -28,6 +28,8 @@ export default function Economy({ teams, econ, setEcon, readOnly }: { teams: Tea
     recession: "Customers chase low prices, so cost control and sharper pricing matter most.",
     inflation: "Rising material and wage costs squeeze margins; consider price rises and buying materials early.",
     rateShock: "Overdrafts are expensive: protect cash, tighten credit and delay big purchases.",
+    pandemic: "Salespeople can't reach customers, so shift budget to advertising and online channels, cut production and protect cash.",
+    war: "Materials and exports are hit: buy materials early, raise prices to protect margins and focus on home markets.",
   };
   const text = `${s.name}. ${s.desc} Industry demand is ${demand.toLocaleString("en-PK")} units and ${sold.toLocaleString("en-PK")} were sold (${pct(sold / (demand || 1), 0)} of demand). `
     + `${lost ? `${lost.toLocaleString("en-PK")} sales were lost to stock shortages` : "No sales were lost to shortages"} and ${unsold.toLocaleString("en-PK")} units went unsold. `

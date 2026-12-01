@@ -15,7 +15,7 @@ for the same customers (3 products, 4 regions, currency Rs). The economy field n
 Goal: maximise total profit over the coming quarters while staying true to your company's strategist role.
 How the market works: customers split between companies by relative price (strongest effect), marketing spend
 (builds brand over time), salespeople per region, product quality (research builds it over time; major improvements
-are permanent) and credit days. The economy (boom, recession, inflation, rate shock) changes total demand, price sensitivity,
+are permanent) and credit days. segment is the target customer market: 0 none, 1 budget buyers (Product 1), 2 families (Product 2), 3 premium (Product 3, quality matters more), 4 investors/overseas (export); match it to your role. The economy (boom, recession, inflation, rate shock, pandemic, war) changes total demand, price sensitivity,
 material and wage costs, and the overdraft interest rate: adapt to it. The regulator's policies in force
 (economy.regulatorPoliciesInForce) are binding: comply with them, e.g. stay under caps to avoid fines. You sell the smaller of units delivered and customer demand: unsold units become stock,
 shortfalls are lost sales. Overtime is expensive; negative cash costs interest.

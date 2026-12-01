@@ -14,6 +14,10 @@ export default function HRPanel({ t, idx, update }: { t: Team; idx: number; upda
   const [pos, setPos] = useState<PositionId>("ops");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Live interview chat with one candidate (the AI plays the candidate).
+  const [talk, setTalk] = useState<{ id: string; msgs: { role: "user" | "assistant"; content: string }[] } | null>(null);
+  const [q, setQ] = useState("");
+  const [asking, setAsking] = useState(false);
   const set = (next: HR) => update({ hr: next });
   const pool = (hr.candidates ?? []).filter((c) => c.position === pos && c.status !== "hired");
   const setCand = (id: string, f: (c: Candidate) => Candidate) => set({ ...hr, candidates: (hr.candidates ?? []).map((c) => (c.id === id ? f(c) : c)) });
@@ -33,10 +37,24 @@ export default function HRPanel({ t, idx, update }: { t: Team; idx: number; upda
     finally { setBusy(false); }
   };
 
+  const chatWith = (hr.candidates ?? []).find((c) => c.id === talk?.id);
+  const send = async () => {
+    if (!talk || !chatWith || !q.trim()) return;
+    const msgs = [...talk.msgs, { role: "user" as const, content: q.trim() }];
+    setTalk({ ...talk, msgs }); setQ(""); setAsking(true); setError("");
+    try {
+      const res = await fetch("/api/interview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position: chatWith.position, candidate: chatWith, messages: msgs }) });
+      const data = await res.json();
+      if (!res.ok) setError(data.error || "Something went wrong.");
+      else setTalk({ id: talk.id, msgs: [...msgs, { role: "assistant", content: data.reply }] });
+    } catch { setError("Could not reach the AI. Check your connection and try again."); }
+    finally { setAsking(false); }
+  };
+
   return (
     <section className="card no-print mt-6" aria-labelledby="hr-h">
       <h2 id="hr-h" className="font-semibold">HR &amp; management team</h2>
-      <p className="max-w-3xl text-sm text-mute">Hire managers to strengthen parts of the business; their skill decides how much they help and their salary is charged every quarter. Workers leave each quarter, more so when pay is below the market wage. The AI screens CVs and recommends; you interview and decide.</p>
+      <p className="max-w-3xl text-sm text-mute">Hire managers to strengthen parts of the business; their skill decides how much they help and their salary is charged every quarter. Workers leave each quarter, more so when pay is below the market wage. The AI screens CVs and recommends; you interview each candidate live (the AI plays them) and decide.</p>
 
       {r && (
         <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line text-sm sm:grid-cols-4">
@@ -100,7 +118,7 @@ export default function HRPanel({ t, idx, update }: { t: Team; idx: number; upda
                 <tr key={c.id} className={c.status === "rejected" ? "opacity-50" : ""}>
                   <td className="!text-left"><span className="block font-medium">{c.name}</span><span className="block text-xs text-mute">{c.lastRole} · {c.years} yrs · {c.education}</span></td>
                   <td>{c.cv}</td>
-                  <td>{c.interview ?? <button className="btn h-8 min-h-0 text-xs" disabled={c.status === "rejected"} onClick={() => setCand(c.id, interview)}>Interview</button>}</td>
+                  <td>{c.interview ?? <button className="btn h-8 min-h-0 text-xs" disabled={c.status === "rejected"} onClick={() => { setTalk({ id: c.id, msgs: [] }); setQ("Tell me about yourself and why you want this role."); }}>Interview</button>}</td>
                   <td className="font-semibold">{combined(c)}</td>
                   <td>{gbp(c.asking)}</td>
                   <td className="!text-left min-w-48 whitespace-normal text-xs">{c.ai ? <><span className="font-semibold">{c.ai}</span>{c.aiNote && <span className="block text-mute"><Typewriter text={c.aiNote} speed={12} /></span>}</> : <span className="text-mute">—</span>}</td>
@@ -119,6 +137,32 @@ export default function HRPanel({ t, idx, update }: { t: Team; idx: number; upda
           </table>
         </div>
       ) : <p className="mt-3 text-sm text-mute">No candidates for this position yet. Advertise the job to receive CVs.</p>}
+
+      {talk && chatWith && (
+        <div className="mt-4 rounded-md border border-brand/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Live interview: {chatWith.name} · {POSITIONS[chatWith.position].name}</h3>
+            <span className="flex gap-2">
+              <button className="btn btn-primary h-8 min-h-0 text-xs" onClick={() => { setCand(chatWith.id, interview); setTalk(null); }}>Finish &amp; score interview</button>
+              <button className="btn h-8 min-h-0 text-xs" onClick={() => setTalk(null)}>Close</button>
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-mute">Ask about experience, problems they solved and how they would help this company. Strong candidates give specific answers with examples; weak ones stay vague.</p>
+          <div className="mt-3 max-h-80 space-y-2 overflow-y-auto" aria-live="polite">
+            {talk.msgs.map((m, i) => (
+              <p key={i} className={`rounded-md px-3 py-2 text-sm ${m.role === "user" ? "ml-8 bg-[#eaf0ec]" : "mr-8 bg-stone-50"}`}>
+                <span className="font-semibold">{m.role === "user" ? "You" : chatWith.name}: </span>
+                {m.role === "assistant" && i === talk.msgs.length - 1 ? <Typewriter text={m.content} speed={10} /> : m.content}
+              </p>
+            ))}
+            {asking && <RobotWriting label={`${chatWith.name} is answering`} />}
+          </div>
+          <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <input className="input flex-1" value={q} maxLength={400} onChange={(e) => setQ(e.target.value)} placeholder="Ask a question…" aria-label="Interview question" />
+            <button className="btn btn-primary" disabled={asking || !q.trim()}>Ask</button>
+          </form>
+        </div>
+      )}
 
       {!!hr.log?.length && (
         <details className="mt-4">

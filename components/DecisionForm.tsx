@@ -9,15 +9,16 @@ import RoleIcon from "./RoleIcon";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AGENTS, AGENT_COST, ALL_IDS, FIELDS, Group, REGION_ROWS, ROLES, Team, autofill, emptyTeam, gbp, isBlank, roleData } from "@/lib/sim";
+import { AGENTS, AGENT_COST, ALL_IDS, FIELDS, Group, REGION_ROWS, ROLES, SEGMENTS, Team, autofill, emptyTeam, gbp, isBlank, roleData } from "@/lib/sim";
 import { useTeams } from "@/lib/store";
 import { SavePdf, TeamReport } from "./Reports";
+import AiCeo from "./AiCeo";
 import { SECTIONS, SectionId, sectionName as secName } from "@/lib/sections";
 
 // Main decisions per department; everything else sits under "More decisions".
 const MAIN = new Set(["p1home", "p2home", "p3home", "p1export", "p2export", "p3export", "p1advert", "p2advert", "p3advert",
   "exportSales", "southSales", "westSales", "northSales", "research1", "research2", "research3",
-  "wage", "recruitWorkers", "dismissWorkers", "trainWorkers", "credit", "dividend", "budget"]);
+  "wage", "recruitWorkers", "dismissWorkers", "trainWorkers", "credit", "dividend", "budget", "segment"]);
 const META: [keyof Team, string][] = [["year", "Year"], ["quarter", "Quarter (1–4)"], ["simCode", "Simulation code"], ["groupNo", "Group number"]];
 
 
@@ -44,7 +45,7 @@ export default function DecisionForm({ idx, section: sec }: { idx: number; secti
     return true;
   };
   const setD = (id: string, v: string) => update({ d: { ...t.d, [id]: v }, ...(/^p[123](advert|trade|merch)$/.test(id) ? { channels: null } : {}) });
-  const missing = ALL_IDS.filter((id) => isBlank(t.d[id])).concat(META.filter(([k]) => isBlank(t[k])).map(([k]) => k));
+  const missing = ALL_IDS.filter((id) => id !== "segment" && isBlank(t.d[id])).concat(META.filter(([k]) => isBlank(t[k])).map(([k]) => k));
   const bad = (id: string) => showErr && isBlank(id in t.d ? t.d[id] : t[id as keyof Team]);
 
   const generate = () => {
@@ -60,7 +61,14 @@ export default function DecisionForm({ idx, section: sec }: { idx: number; secti
   const name = company(idx);
   const fieldsOf = (g: Group) => FIELDS.filter((f) => f[2] === g);
   // A plain function, not a component: a component defined here would remount inputs on every keystroke and lose focus.
-  const input = ([id, label]: (typeof FIELDS)[number]) => (
+  const input = ([id, label]: (typeof FIELDS)[number]) => id === "segment" ? (
+    <label key={id} className="text-sm text-slate-700 sm:col-span-2">Target customer market
+      <select className="input mt-1" value={t.d.segment || "0"} onChange={(e) => setD(id, e.target.value)}>
+        {SEGMENTS.map((s, i) => <option key={i} value={i}>{s.name}</option>)}
+      </select>
+      <span className="mt-1 block text-xs text-mute">{SEGMENTS[Number(t.d.segment) || 0]?.desc}</span>
+    </label>
+  ) : (
     <label key={id} className="text-sm text-slate-700">{w(label)}
       <input type="number" step="any" inputMode="decimal" className={`input mt-1 ${bad(id) ? "border-red-500 bg-red-50" : ""}`}
         value={t.d[id] ?? ""} onChange={(e) => setD(id, e.target.value)} aria-invalid={bad(id) || undefined} />
@@ -201,6 +209,7 @@ export default function DecisionForm({ idx, section: sec }: { idx: number; secti
 
             {sec === "strategy" && (
               <div className="grid gap-6">
+                <AiCeo teams={teams} idx={idx} t={t} apply={(d, note) => { if (update({ d: { ...t.d, ...d }, aiNote: note })) setMsg("AI CEO plan applied"); }} />
                 <WhatIf teams={teams} idx={idx} t={t} econ={econ} apply={(d, label) => { if (update({ d, ...(/marketing/.test(label) ? { channels: null } : {}) })) setMsg(`Applied: ${label}`); }} />
                 {advanced("AI agents (optional)", `Simulated helpers at Rs ${AGENT_COST.toLocaleString("en-PK")} each per quarter; the report shows what they earn back.`, <section>
                   <div className="flex flex-wrap items-center justify-end gap-3">
